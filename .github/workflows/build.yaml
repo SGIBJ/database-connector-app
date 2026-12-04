@@ -69,7 +69,20 @@ jobs:
           # --config package.json reads its "pkg.assets": node-datachannel is
           # kept out of the ncc bundle (its native binary is required by a
           # runtime-computed name), so pkg has to pack the package itself.
-          pnpm dlx @yao-pkg/pkg dist/bundled/index.js --config package.json --target node24-win-x64 --output release/database-connector
+          #
+          # pkg is installed in a scratch folder instead of run with `dlx`,
+          # because @yao-pkg/pkg 6.26.2 pins @yao-pkg/pkg-fetch 3.6.9, whose
+          # hash table stops at Node 24.22.3 while its patch list already
+          # selects Node 24.23.0. Every download then fails with "Binary hash
+          # does NOT match". The override moves it to 3.6.10, which carries the
+          # 24.23.0 hash. Drop the override once a pkg release pins 3.6.10+.
+          $pkgTools = Join-Path $env:RUNNER_TEMP "pkg-tools"
+          New-Item -ItemType Directory -Force $pkgTools | Out-Null
+          '{"private":true,"dependencies":{"@yao-pkg/pkg":"6.26.2"},"pnpm":{"overrides":{"@yao-pkg/pkg-fetch":"3.6.10"}}}' | Set-Content -Encoding ascii (Join-Path $pkgTools "package.json")
+          pnpm --dir $pkgTools install
+          if ($LASTEXITCODE -ne 0) { throw "Installing pkg failed" }
+          & (Join-Path $pkgTools "node_modules\.bin\pkg.cmd") dist/bundled/index.js --config package.json --target node24-win-x64 --output release/database-connector
+          if ($LASTEXITCODE -ne 0) { throw "pkg failed with exit code $LASTEXITCODE" }
           Move-Item -Force "release\database-connector.exe" "release\database-connector.bin"
           if (-not (Test-Path "release\database-connector.bin")) {
             throw "Payload was not produced; expected release\database-connector.bin"
